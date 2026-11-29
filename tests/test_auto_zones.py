@@ -96,3 +96,24 @@ def test_find_zones_yolo_with_a_fake_model():
     zones, detections = find_zones_yolo(FRAME, model=FakeYolo())
     assert set(zones) == {"shelf", "counter", "exit"}
     assert len(detections) == 3
+
+
+def test_found_zones_are_kept_inside_and_get_counter_and_exit(monkeypatch):
+    import numpy as np
+    from shelfsentinel.perception import auto_zones
+
+    # what gemini gave on the laptop: only a shelf, with corners off the left edge
+    shelf = [[-9, 337], [181, 354], [177, 554], [-40, 575]]
+    monkeypatch.setattr(auto_zones, "find_zones_yolo", lambda frame: ({"shelf": shelf}, []))
+    zones, message = auto_zones.find_zones_with(np.zeros((480, 640, 3), np.uint8), "yolo")
+    assert set(zones) == {"shelf", "counter", "exit"}
+    assert all(0 <= x < 640 and 0 <= y < 480 for pts in zones.values() for x, y in pts)
+    assert "counter + exit at default spots" in message
+
+
+def test_complete_zones_keeps_what_is_there():
+    from shelfsentinel.perception.auto_zones import complete_zones
+
+    zones = {"shelf": [[1, 1], [5, 1], [5, 5]], "counter": [[10, 10], [20, 10], [20, 20]],
+             "exit": [[30, 30], [40, 30], [40, 40]]}
+    assert complete_zones(zones, 640, 480) == (zones, "")
