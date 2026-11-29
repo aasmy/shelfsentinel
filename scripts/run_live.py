@@ -33,6 +33,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from shelfsentinel.live_ui import EDIT_BUTTONS, LIVE_BUTTONS, SETUP_BUTTONS, clicked_button, compose, view_scale, window_to_image
 from shelfsentinel.perception.detector import PoseDetector
 from shelfsentinel.perception.events import ShelfEventDetector
+from shelfsentinel.perception.auto_zones import default_zones
 from shelfsentinel.perception.zones import load_zones, save_zones
 from shelfsentinel.zone_editor import ZoneEditor, clamp_zones
 
@@ -97,28 +98,9 @@ def default_method(args):
 
 def find_zones(frame, method):
     """returns (zones, message)"""
-    try:
-        if method == "gemini":
-            from shelfsentinel.llm.gemini import Gemini
-            from shelfsentinel.perception.auto_zones import find_zones_gemini
-            from shelfsentinel.privacy.blur import blur_faces
+    from shelfsentinel.perception.auto_zones import find_zones_with
 
-            zones, _ = find_zones_gemini(frame, Gemini(), blur=blur_faces)
-        else:
-            from shelfsentinel.perception.auto_zones import find_zones_yolo
-
-            zones, _ = find_zones_yolo(frame)
-    except Exception as e:
-        return {}, f"{method} failed: {str(e)[:60]}"
-    missing = [n for n in ("shelf", "counter", "exit") if n not in zones]
-    if "shelf" not in zones:  # nothing usable, start from simple default zones so live mode can still start
-        from shelfsentinel.perception.auto_zones import default_zones
-
-        found = zones
-        zones = default_zones(frame.shape[1], frame.shape[0])
-        zones.update({k: v for k, v in found.items() if k != "shelf"})
-        return zones, "no shelf found, using default zones"
-    return zones, f"found by {method}" + (f", missing {', '.join(missing)}" if missing else "")
+    return find_zones_with(frame, method)
 
 
 def draw_by_hand(frame):
@@ -266,6 +248,16 @@ def main():
         zones_path.parent.mkdir(parents=True, exist_ok=True)
         save_zones(zones, str(zones_path))
         print(f"zones saved to {args.zones}")
+    # without a counter and an exit, "left without paying" (L2) can never happen, so add them at the
+    # default spots and say so. EDIT ZONES moves them to the real counter / door
+    missing = [name for name in ("counter", "exit") if name not in zones]
+    if missing:
+        defaults = default_zones(cam_w or 640, cam_h or 480)
+        zones.update({name: defaults[name] for name in missing})
+        zones_source += f" ({' + '.join(missing)} at default spots, EDIT ZONES to move)"
+        zones_path.parent.mkdir(parents=True, exist_ok=True)
+        save_zones(zones, str(zones_path))
+        print(f"added {', '.join(missing)} at default spots, move them with EDIT ZONES")
 
     print("warming up...")
     fps = args.fps or (cap.get(cv2.CAP_PROP_FPS) if args.source else 0)
