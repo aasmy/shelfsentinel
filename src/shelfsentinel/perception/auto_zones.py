@@ -181,6 +181,9 @@ def complete_zones(zones, width, height, message=""):
     missing = [name for name in ("counter", "exit") if name not in zones]
     if missing:
         defaults = default_zones(width, height)
+        shelf_x = [x for x, _ in zones.get("shelf", [])]
+        if shelf_x and sum(shelf_x) / len(shelf_x) < width / 2:  # shelf on the left, so the door goes right
+            defaults["exit"] = [[width - 1 - x, y] for x, y in defaults["exit"]]
         zones.update({name: defaults[name] for name in missing})
-        message += f"{', ' if message else ''}{' + '.join(missing)} at default spots, move them if wrong"
+        message += f"{', ' if message else ''}{' + '.join(missing)} added, move if wrong"
     return zones, message
