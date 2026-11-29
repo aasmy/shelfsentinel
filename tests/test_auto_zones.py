@@ -108,7 +108,8 @@ def test_found_zones_are_kept_inside_and_get_counter_and_exit(monkeypatch):
     zones, message = auto_zones.find_zones_with(np.zeros((480, 640, 3), np.uint8), "yolo")
     assert set(zones) == {"shelf", "counter", "exit"}
     assert all(0 <= x < 640 and 0 <= y < 480 for pts in zones.values() for x, y in pts)
-    assert "counter + exit at default spots" in message
+    assert "counter + exit added" in message
+    assert min(x for x, _ in zones["exit"]) > 320  # shelf is on the left, so the exit goes on the right
 
 
 def test_complete_zones_keeps_what_is_there():
