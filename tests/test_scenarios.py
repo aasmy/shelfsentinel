@@ -178,3 +178,18 @@ def test_follow_items_counts():
     seq = [{"claim": c, "frame_time": t} for t, c in enumerate(
         ["item_taken", "item_taken", "item_hidden", "item_put_back", "item_taken_out"])]
     assert follow_items(seq) == (1, 0, True, 1)  # one in hand, nothing hidden, was hidden, one put back
+
+
+def test_hid_then_paid_and_left_is_still_checked():
+    # shelf -> pocket -> counter -> exit looks like a normal visit, but the pocket move gets checked
+    moments = visit(ev("hand_to_body", 3.5), counter_t=10.0, exit_t=15.0)
+    case, llm = run(moments, [said("item_taken", "item_hidden")])
+    assert len(llm.prompts) == 1
+    assert case["severity"] == "L1"
+    assert "visited the counter" in case["summary"]
+
+
+def test_normal_visit_without_pocket_move_costs_nothing():
+    case, llm = run(visit(counter_t=10.0, exit_t=15.0), [])
+    assert llm.prompts == []
+    assert case["severity"] == "normal"

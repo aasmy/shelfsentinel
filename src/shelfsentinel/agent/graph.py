@@ -81,7 +81,9 @@ def build_timeline(state):
 
     windows = plan_windows(state["moments"], reaches, tid)
     return {"timeline": timeline, "windows": windows, "flagged": sum(w["flagged"] for w in windows),
-            "deviation": bool(reaches) and not normal,
+            # a hand going to a pocket/bag after the shelf is always worth a look, even if the visit
+            # looks normal (shelf -> counter -> exit): hide one item, pay for another
+            "deviation": bool(reaches) and (not normal or any(w["flagged"] for w in windows)),
             "attempt": 0, "llm_calls": 0, "evidence": [], "dropped": [], "clear_view": False}
 
 
