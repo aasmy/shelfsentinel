@@ -169,5 +169,18 @@ def find_zones_with(frame, method):
         zones = default_zones(frame.shape[1], frame.shape[0])
         zones.update({k: v for k, v in found.items() if k != "shelf"})
         return zones, (failed + ", " if failed else "") + "no shelf found, using default zones"
-    missing = [n for n in ("shelf", "counter", "exit") if n not in zones]
-    return zones, f"found by {method}" + (f", missing {', '.join(missing)}" if missing else "")
+    return complete_zones(zones, frame.shape[1], frame.shape[0], f"found by {method}")
+
+
+def complete_zones(zones, width, height, message=""):
+    """keep every corner inside the picture and add a counter / exit at the default spots when they
+    are missing (without them "left without paying" can never be seen). returns (zones, message)"""
+    from shelfsentinel.zone_editor import clamp_zones
+
+    zones = clamp_zones(zones, width, height)
+    missing = [name for name in ("counter", "exit") if name not in zones]
+    if missing:
+        defaults = default_zones(width, height)
+        zones.update({name: defaults[name] for name in missing})
+        message += f"{', ' if message else ''}{' + '.join(missing)} at default spots, move them if wrong"
+    return zones, message

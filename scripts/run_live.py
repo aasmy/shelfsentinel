@@ -33,7 +33,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from shelfsentinel.live_ui import EDIT_BUTTONS, LIVE_BUTTONS, SETUP_BUTTONS, clicked_button, compose, view_scale, window_to_image
 from shelfsentinel.perception.detector import PoseDetector
 from shelfsentinel.perception.events import ShelfEventDetector
-from shelfsentinel.perception.auto_zones import default_zones
+from shelfsentinel.perception.auto_zones import complete_zones
 from shelfsentinel.perception.zones import load_zones, save_zones
 from shelfsentinel.zone_editor import ZoneEditor, clamp_zones
 
@@ -250,14 +250,12 @@ def main():
         print(f"zones saved to {args.zones}")
     # without a counter and an exit, "left without paying" (L2) can never happen, so add them at the
     # default spots and say so. EDIT ZONES moves them to the real counter / door
-    missing = [name for name in ("counter", "exit") if name not in zones]
-    if missing:
-        defaults = default_zones(cam_w or 640, cam_h or 480)
-        zones.update({name: defaults[name] for name in missing})
-        zones_source += f" ({' + '.join(missing)} at default spots, EDIT ZONES to move)"
+    if any(name not in zones for name in ("counter", "exit")):
+        zones, added = complete_zones(zones, cam_w or 640, cam_h or 480)
+        zones_source += f" ({added})"
         zones_path.parent.mkdir(parents=True, exist_ok=True)
         save_zones(zones, str(zones_path))
-        print(f"added {', '.join(missing)} at default spots, move them with EDIT ZONES")
+        print(added)
 
     print("warming up...")
     fps = args.fps or (cap.get(cv2.CAP_PROP_FPS) if args.source else 0)

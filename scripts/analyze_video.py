@@ -77,9 +77,10 @@ def main():
     if "shelf" not in zones:
         sys.exit(f"no shelf zone ({message})")
     h, w = frame.shape[:2]
-    from shelfsentinel.zone_editor import clamp_zones
+    from shelfsentinel.perception.auto_zones import complete_zones
 
-    zones = clamp_zones(zones, w, h)
+    zones, added = complete_zones(zones, w, h)
+    message += f", {added}" if added else ""
     save_zones(zones, str(zones_path))
     preview(frame, zones, out / "zones.png")
     print(f"zones {message}: {', '.join(zones)}", flush=True)
