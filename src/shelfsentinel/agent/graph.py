@@ -210,8 +210,15 @@ def check_counter(state):
     counters = [m["t"] for m in timeline if m["event"] == "at_counter"]
     # only this persons own events count, other people at the counter dont change their case
     exited = bool(exits)
+    # paying only counts after taking: a counter visit before the last shelf reach
+    # (counter -> grab -> exit) doesnt cover what was grabbed after it
+    reaches = [m["t"] for m in timeline if m["event"] == "hand_reach_shelf"]
+    if reaches:
+        counters = [t for t in counters if t > max(reaches)]
     if counters:
         counter_visit = not exits or min(counters) < max(exits)
+    elif reaches and [m for m in timeline if m["event"] == "at_counter"] and not exited:
+        counter_visit = None  # was at the counter before, may still go back
     else:
         counter_visit = False if exited else None  # None = still in the store / cant tell yet
     return {"counter_visit": counter_visit, "exited": exited}

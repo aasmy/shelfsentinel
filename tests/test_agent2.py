@@ -367,8 +367,10 @@ def test_counter_before_reach_does_not_trigger_normal_visit_filter(
     case = run(moments, llm)
 
     assert len(llm.calls) == case["llm_calls"] == 1
-    assert case["severity"] == "L1"
-    assert case["checks"]["counter_visit"] is True
+    # counter -> grab + hide -> exit: the counter visit was before taking anything, so it
+    # doesnt count as paying
+    assert case["severity"] == "L2"
+    assert case["checks"]["counter_visit"] is False
 
 
 def test_exit_before_counter_does_not_trigger_normal_visit_filter(
