@@ -38,13 +38,21 @@ def save_upload(uploaded):
     return path
 
 
+def recorded_zones(video):
+    """zones a live recording was made with (runs/live/<name>/zones.yaml), if this is one"""
+    path = ROOT / "runs" / "live" / Path(video).stem / "zones.yaml"
+    return path if path.exists() else None
+
+
 def run_dir(video):
     return ROOT / "runs" / Path(video).stem
 
 
-def analyze_command(video, zones, db_path, use_llm, zones_only=False):
+def analyze_command(video, zones, db_path, use_llm, zones_only=False, one_person=False):
     """zones is "yolo" / "gemini" (find them) or the path of a zones file"""
     cmd = [sys.executable, "scripts/analyze_video.py", "--video", str(video), "--db", str(db_path)]
+    if one_person:
+        cmd.append("--one-person")
     cmd += ["--auto-zones", zones] if zones in ("yolo", "gemini") else ["--zones", str(zones)]
     if zones_only:
         cmd.append("--zones-only")
@@ -118,11 +126,20 @@ def upload_section(db_path):
         video = st.session_state["upload_video"]
 
         left, right = st.columns(2)
-        method = left.radio("Zones (shelf, counter, exit)", list(ZONE_CHOICES), format_func=ZONE_CHOICES.get,
-                            key="upload_zone_method")
+        choices = dict(ZONE_CHOICES)
+        live_zones = recorded_zones(uploaded.name)
+        if live_zones:  # a live mode recording: same zones as when it was recorded
+            choices = {"live": "Zones it was recorded with", **choices}
+        method = left.radio("Zones (shelf, counter, exit)", list(choices), format_func=choices.get,
+                            key=f"upload_zone_method_{bool(live_zones)}")
         zones_file = None
-        if method == "file":
+        if method == "live":
+            zones_file = str(live_zones.relative_to(ROOT))
+        elif method == "file":
             zones_file = left.text_input("Zones file", value="configs/zones.yaml")
+        one_person = right.toggle("One person in the video", value=True, key="upload_one_person",
+                                  help="keeps them as one track like live mode, so the tracker switching "
+                                       "ids doesnt split the visit. turn off for store videos with many people")
         has_key = bool(os.getenv("GEMINI_API_KEY"))
         use_llm = right.toggle("Check reaches with Gemini", value=has_key, disabled=not has_key,
                                help="uses the free quota (about 1 call per suspicious reach)"
@@ -131,7 +148,8 @@ def upload_section(db_path):
         if right.button("Find zones", use_container_width=True):
             with st.spinner("Finding zones…"):
                 result = subprocess.run(
-                    analyze_command(video, zones_file or method, db_path, use_llm, zones_only=True),
+                    analyze_command(video, zones_file or method, db_path, use_llm, zones_only=True,
+                                    one_person=one_person),
                     cwd=ROOT, capture_output=True, text=True)
             if result.returncode == 0:
                 st.session_state["upload_zones_ready"] = video
@@ -149,7 +167,7 @@ def upload_section(db_path):
             log = run_dir(video) / "analyze.log"
             log.parent.mkdir(parents=True, exist_ok=True)
             with open(log, "w") as out:
-                proc = subprocess.Popen(analyze_command(video, zones, db_path, use_llm), cwd=ROOT, stdout=out,
+                proc = subprocess.Popen(analyze_command(video, zones, db_path, use_llm, one_person=one_person), cwd=ROOT, stdout=out,
                                         stderr=subprocess.STDOUT, env={**os.environ, "PYTHONUNBUFFERED": "1"})
             st.session_state["upload_job"] = {"proc": proc, "log": str(log), "video": video}
             st.rerun()

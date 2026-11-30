@@ -49,6 +49,8 @@ def main():
     parser.add_argument("--delay", type=float, default=13)
     parser.add_argument("--no-llm", action="store_true")
     parser.add_argument("--full-visit", action="store_true", help="also save the whole visit as a clip (live mode)")
+    parser.add_argument("--whole-video", help="browser playable copy of the whole video to show with every case "
+                        "(uploads, made by analyze_video.py)")
     args = parser.parse_args()
 
     events_path = Path(args.events or Path("runs") / Path(args.video).stem / "cases.jsonl")
@@ -76,6 +78,14 @@ def main():
 
     conn = connect(args.db)
     graph = build_graph()
+    whole_duration = None
+    if args.whole_video:
+        import cv2
+
+        cap = cv2.VideoCapture(args.whole_video)
+        fps, frames = cap.get(cv2.CAP_PROP_FPS) or 0, cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0
+        cap.release()
+        whole_duration = round(frames / fps, 2) if fps else None
     used = 0
     try:
         with out_path.open("w", encoding="utf-8") as out:
@@ -104,6 +114,9 @@ def main():
                         case["evidence"],
                         **({"full_visit": True} if args.full_visit else {}),
                     )
+                if args.whole_video:  # one shared copy, not a new file per case
+                    clips.insert(0, {"event_type": "full_visit", "path": args.whole_video, "track_id": tid,
+                                     "start_time": 0.0, "end_time": whole_duration})
                 update_case_video_clips(conn, db_id, clips)
                 case["video_clips"] = clips
 
