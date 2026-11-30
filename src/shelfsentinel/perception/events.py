@@ -164,6 +164,17 @@ class ShelfEventDetector:
             state["disappeared_since"] = None
         return []
 
+    def finish(self, timestamp):
+        """the video ended: anyone who walked into the exit and is gone now counts as exited, even
+        if the video stopped before the 2 second wait (recordings end soon after people leave)"""
+        events = []
+        for track_id, state in self.exit_states.items():
+            if state["seen_in_exit"] and not state["exited"] and state["disappeared_since"] is not None:
+                state["exited"] = True
+                events.append({"track_id": track_id, "event": "person_exited",
+                               "timestamp": round(state["disappeared_since"], 3), "llm_call": False})
+        return events
+
     def _update_exit_disappearance(self, present_ids, timestamp):
         if self.exit_polygon is None:
             return []

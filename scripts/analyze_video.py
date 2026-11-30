@@ -40,6 +40,26 @@ def preview(frame, zones, path):
     cv2.imwrite(str(path), draw_zones(frame.copy(), zones, alpha=0.25))
 
 
+def browser_copy(video, path):
+    """a copy of the video the dashboard can play (h264 mp4). live recordings are mp4v, which browsers
+    cant play. h264 videos are just copied, anything else is re-encoded once"""
+    import imageio_ffmpeg
+
+    cap = cv2.VideoCapture(str(video))
+    fourcc = int(cap.get(cv2.CAP_PROP_FOURCC))
+    cap.release()
+    codec = "".join(chr((fourcc >> 8 * i) & 0xFF) for i in range(4)).lower()
+    video_args = ["-c:v", "copy"] if codec in ("avc1", "h264") else \
+        ["-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p"]
+    cmd = [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error", "-i", str(video), *video_args,
+           "-movflags", "+faststart", "-an", str(path)]
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    if result.returncode != 0:
+        print(f"could not make a playable copy, the whole video wont show on the dashboard: {result.stderr[-200:]}")
+        return None
+    return path
+
+
 def run(cmd):
     print("$", " ".join(str(c) for c in cmd), flush=True)
     result = subprocess.run([str(c) for c in cmd], cwd=ROOT, env={**os.environ, "PYTHONUNBUFFERED": "1"})
@@ -54,6 +74,8 @@ def main():
     parser.add_argument("--auto-zones", choices=["gemini", "yolo"], default="yolo")
     parser.add_argument("--zones-only", action="store_true", help="only find the zones and save a preview")
     parser.add_argument("--no-llm", action="store_true", help="dont ask gemini about the reaches")
+    parser.add_argument("--one-person", action="store_true",
+                        help="only one person in the video (keeps them as one track, like live mode)")
     parser.add_argument("--max-calls", type=int, default=5)
     parser.add_argument("--db", default=DEFAULT_DB)
     args = parser.parse_args()
@@ -88,13 +110,18 @@ def main():
         return
 
     print("2) finding events (pose + tracking, no llm)", flush=True)
-    run([sys.executable, "scripts/run_pipeline.py", "--video", video, "--zones", zones_path, "--no-llm"])
+    pipeline = [sys.executable, "scripts/run_pipeline.py", "--video", video, "--zones", zones_path, "--no-llm"]
+    run(pipeline + (["--one-person"] if args.one_person else []))
+
+    whole = browser_copy(video, out / "whole.mp4")
 
     print("3) case agent", flush=True)
     agent = [sys.executable, "scripts/run_agent.py", "--video", video, "--db", args.db,
              "--max-calls", args.max_calls]
     if args.no_llm:
         agent.append("--no-llm")
+    if whole:
+        agent += ["--whole-video", whole.relative_to(ROOT).as_posix()]
     run(agent)
     print("done", flush=True)
 

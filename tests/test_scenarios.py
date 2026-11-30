@@ -193,3 +193,25 @@ def test_normal_visit_without_pocket_move_costs_nothing():
     case, llm = run(visit(counter_t=10.0, exit_t=15.0), [])
     assert llm.prompts == []
     assert case["severity"] == "normal"
+
+
+def test_counter_then_grab_then_leave_holding_it_is_l1():
+    moments = [ev("at_counter", 0.5), *visit(exit_t=15.0)]
+    case, _ = run(sorted(moments, key=lambda m: m["t"]), [said("item_taken")])
+    assert case["checks"]["counter_visit"] is False
+    assert case["severity"] == "L1"
+
+
+def test_exit_counts_when_the_video_ends_right_after_leaving():
+    from shelfsentinel.perception.events import ShelfEventDetector
+
+    def P(x):
+        return {"track_id": 1, "bbox": [x, 300, x + 40, 470], "keypoints": {}}
+
+    exit_zone = [[560, 260], [639, 260], [639, 479], [560, 479]]
+    det = ShelfEventDetector([[0, 0], [100, 0], [100, 100], [0, 100]], exit_polygon=exit_zone)
+    for i, x in enumerate([300, 450, 580]):  # walks into the exit
+        det.process_frame([P(x)], i * 0.5)
+    events = det.process_frame([], 1.5) + det.process_frame([], 2.0)  # gone, video ends after 0.5s
+    assert not any(e["event"] == "person_exited" for e in events)
+    assert [e["event"] for e in det.finish(2.0)] == ["person_exited"]
