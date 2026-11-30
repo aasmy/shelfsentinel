@@ -37,6 +37,7 @@ def find_shelf_moments(
     exit_polygon=None,
     min_frames=3,
     cooldown=3.0,
+    one_person=False,
 ):
     event_detector = ShelfEventDetector(
         shelf,
@@ -46,22 +47,38 @@ def find_shelf_moments(
         suppression_seconds=cooldown,
     )
     moments = []
+    t = 0.0
+
+    def add(event):
+        moment = dict(event)
+        moment["t"] = round(event["timestamp"], 2)
+        moments.append(moment)
+        print(f"{moment['t']:6.1f}s  track {moment['track_id']} {moment['event']} llm_call={moment['llm_call']}")
+
     for frame, result in enumerate(detector.track(video_path)):
         t = frame / fps
         people = detector.get_people(result, t)
+        if one_person:
+            people = main_person(people)
         for event in event_detector.process_frame(people, round(t, 3)):
-            moment = dict(event)
-            moment["t"] = round(event["timestamp"], 2)
-            moments.append(moment)
-            print(
-                f"{moment['t']:6.1f}s  track {moment['track_id']} "
-                f"{moment['event']} llm_call={moment['llm_call']}"
-            )
+            add(event)
 
         if frame % 300 == 0:
             print(f"... {t:.0f}s")
 
+    for event in event_detector.finish(round(t, 3)):  # someone left right before the video ended
+        add(event)
     return moments
+
+
+def main_person(people):
+    """the biggest person in view, always as track 1, so tracker id switches dont split one visit
+    into many (same as live mode). only for videos with one person in them"""
+    if not people:
+        return []
+    person = max(people, key=lambda p: (p.bbox[2] - p.bbox[0]) * (p.bbox[3] - p.bbox[1]))
+    person.track_id = 1
+    return [person]
 
 
 def main():
@@ -71,6 +88,7 @@ def main():
     parser.add_argument("--out", default="runs")
     parser.add_argument("--max-calls", type=int, default=5, help="max gemini calls per run, to save quota")
     parser.add_argument("--no-llm", action="store_true")
+    parser.add_argument("--one-person", action="store_true", help="only one person in the video (like live recordings)")
     parser.add_argument("--delay", type=float, default=13, help="seconds between gemini calls (free tier is 5 per minute)")
     args = parser.parse_args()
 
@@ -90,6 +108,7 @@ def main():
         fps,
         counter_polygon=zones.get("counter"),
         exit_polygon=zones.get("exit"),
+        one_person=args.one_person,
     )
     print(f"found {len(moments)} moments\n")
 
