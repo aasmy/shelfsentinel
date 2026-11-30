@@ -84,11 +84,12 @@ def show_videos(case):
     if not clips:
         st.write("No video clips are available for this case.")
         return
-    titles = []
+    titles, seen = [], {}
     for clip in clips:
         event_type = clip.get("event_type") if isinstance(clip.get("event_type"), str) else "video"
         title = CLIP_TITLES.get(event_type, event_type.replace("_", " ").title())
-        titles.append(title if title not in titles else f"{title} {titles.count(title) + 1}")
+        seen[title] = seen.get(title, 0) + 1
+        titles.append(title if seen[title] == 1 else f"{title} {seen[title]}")
     for tab, clip in zip(st.tabs(titles), clips):
         with tab:
             show_clip(clip.get("path"))
