@@ -28,19 +28,19 @@ from shelfsentinel.storage.db import (
 from shelfsentinel.video.clips import create_case_clips
 
 
-class PacedLLM:
-    """waits between calls so we stay under the free tier per minute limit"""
-
-    def __init__(self, llm, delay):
-        self.llm, self.delay, self.last = llm, delay, None
-
-    def ask_with_images(self, prompt, frames):
-        if self.last is not None:
-            wait = self.delay - (time.time() - self.last)
-            if wait > 0:
-                time.sleep(wait)
-        self.last = time.time()
-        return self.llm.ask_with_images(prompt, frames)
+# class PacedLLM:
+#     """waits between calls so we stay under the free tier per minute limit"""
+#
+#     def __init__(self, llm, delay):
+#         self.llm, self.delay, self.last = llm, delay, None
+#
+#     def ask_with_images(self, prompt, frames):
+#         if self.last is not None:
+#             wait = self.delay - (time.time() - self.last)
+#             if wait > 0:
+#                 time.sleep(wait)
+#         self.last = time.time()
+#         return self.llm.ask_with_images(prompt, frames)
 
 
 def main():
@@ -64,8 +64,7 @@ def main():
     moments = [json.loads(line) for line in open(events_path) if line.strip()]
     moments.sort(key=lambda m: m["t"])
 
-    llm, blur = None, None
-    provider_manager = None
+    llm, blur, provider_manager = None, None, None
     if not args.no_llm:
         from shelfsentinel.llm.gemini import Gemini
         from shelfsentinel.llm.groq_api import GroqApi

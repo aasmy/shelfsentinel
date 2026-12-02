@@ -132,7 +132,7 @@ def main():
         provider_manager = ProviderManager(providers)
 
 
-    print("2) asking llm" if provider_manager is not None else "2) skipping gemini (--no-llm)")
+    print("2) asking llm" if provider_manager else "2) skipping gemini (--no-llm)")
 
     with open(out_file, "w") as f:
         for i, m in enumerate(moments):
@@ -141,9 +141,7 @@ def main():
             frames = get_keyframes(args.video, t0, t1, n=5)
             case["frame_times"] = [ft for ft, _ in frames]
 
-            if provider_manager and m["llm_call"] and i < args.max_calls:
-                # if i > 0:
-                #
+            if provider_manager and m["llm_call"]:
                 case["llm"] = ""
                 prompt = PROMPT.format(n=len(frames), times=case["frame_times"])
                 case["llm"] = provider_manager.ask_with_images(prompt,

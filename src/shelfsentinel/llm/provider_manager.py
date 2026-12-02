@@ -50,7 +50,7 @@ class ProviderManager:
 
     # -- main entry point --------------------------------------------------
 
-    def process_frames(self, prompt, frames, batch_size=3, on_result=None):
+    def process_frames(self, prompt, frames, batch_size=2, on_result=None):
         """
         Work through `frames` in order and return one result per batch.
 
