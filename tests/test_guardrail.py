@@ -52,3 +52,22 @@ def test_text_booleans_and_frames_are_read_correctly():
         {"claim": "item_hidden", "frame": "2", "what": "puts it in a pocket"}]}, TIMES)
     assert clear is False
     assert kept == [] and dropped[0]["reason"] == "view not clear"
+
+
+def test_vague_hide_claims_are_dropped_and_real_ones_kept():
+    from shelfsentinel.guardrail.verify import verify
+
+    times = [1.0, 2.0, 3.0]
+
+    def hide(what):
+        kept, dropped, _ = verify({"clear_view": True, "claims": [{"claim": "item_hidden", "frame": 2, "what": what}]}, times)
+        return bool(kept)
+
+    # from real gemini answers on our live tests
+    assert not hide("person brings hand toward their midsection/waist area with the object")
+    assert hide("the dark rectangular item into clothing")
+    assert hide("person's right hand places an item into a dark handbag")
+    assert hide("puts the can in their jacket pocket")
+    assert hide("tucks the item under the shirt")
+    assert not hide("holds the item near the waist")
+    assert not hide("hand moves down")

@@ -41,7 +41,12 @@ def ev(name, t, llm_call=False):
 def said(*claims):
     """llm answer with these claims, on frames 1, 2, 3 ... in order"""
     return {"clear_view": True,
-            "claims": [{"claim": c, "frame": i + 1, "what": c.replace("_", " ")} for i, c in enumerate(claims)]}
+            "claims": [{"claim": c, "frame": i + 1, "what": WHAT.get(c, c.replace("_", " "))}
+                       for i, c in enumerate(claims)]}
+
+
+# how real answers describe each action (a hide has to say what the item went into)
+WHAT = {"item_hidden": "puts the item into the left pocket", "item_taken_out": "takes the item out of the pocket"}
 
 
 def visit(*extra, exit_t=20.0, counter_t=None):
