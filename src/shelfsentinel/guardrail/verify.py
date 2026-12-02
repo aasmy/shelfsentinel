@@ -7,6 +7,12 @@ ALLOWED_CLAIMS = {"item_taken", "item_put_back", "item_hidden", "item_taken_out"
 # llm is guessing, not seeing
 HEDGE_WORDS = re.compile(r"\b(appears?|appearing|seems?|seemingly|presumably|likely|possibly|probably|suggest\w*|may|might|could)\b", re.I)
 
+# a hiding claim has to say the item went into something. "brings hand toward the waist" is a hand
+# moving, not hiding, and was the most common false hide
+INTO_SOMETHING = re.compile(r"\b(into|inside|in(?:to)?\s+(?:a|an|the|their|his|her|its)\b|under|tucks?|tucked|stuff\w*|"
+                            r"pocket\w*|bag|jacket|coat|hoodie|sleeve|waistband|clothing|shirt|pants)\b", re.I)
+MOVING_TOWARD = re.compile(r"\b(toward|towards|near|next to|close to|brings? (?:the |their |his |her )?hand)\b", re.I)
+
 # behaviour only: no words about who the person is (proposal: appearance words removed)
 PERSON_WORDS = re.compile(r"\b(man|woman|men|women|girl|boy|lady|guy|male|female)\b", re.I)
 APPEARANCE = re.compile(r"[^.,;]*\b(wearing|dressed|skin|hair|beard|ethnic\w*|elderly)\b[^.,;]*[.,;]?", re.I)
@@ -51,6 +57,10 @@ def verify(response, frame_times):
             dropped.append({**entry, "frame_time": frame_times[frame - 1], "reason": "hedged, not seen"})
         elif claim == "item_hidden" and not clear_view:
             dropped.append({**entry, "frame_time": frame_times[frame - 1], "reason": "view not clear"})
+        elif claim == "item_hidden" and (not INTO_SOMETHING.search(c.get("what", ""))
+                                         or (MOVING_TOWARD.search(c.get("what", ""))
+                                             and not re.search(r"\b(into|inside)\b", c.get("what", ""), re.I))):
+            dropped.append({**entry, "frame_time": frame_times[frame - 1], "reason": "hide not shown going into anything"})
         else:
             kept.append({**entry, "frame_time": frame_times[frame - 1]})
 
