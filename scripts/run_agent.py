@@ -4,6 +4,7 @@
 #   python scripts/run_pipeline.py --video data/test.mp4 --no-llm
 # step 2 (agent, uses the events from step 1):
 #   python scripts/run_agent.py --video data/test.mp4 --max-calls 5
+# python scripts/run_agent.py --video data/public/clips/test_vid4.mp4 --max-calls 20
 #   python scripts/run_agent.py --video data/test.mp4 --no-llm      (timeline + counter check only)
 
 import argparse
@@ -12,7 +13,11 @@ import sys
 import time
 from pathlib import Path
 
+
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from shelfsentinel.llm.provider_manager import ProviderManager
+from shelfsentinel.llm.provider_status import ProviderStatus
 from shelfsentinel.agent.graph import build_graph, run_case
 from shelfsentinel.storage.db import (
     DEFAULT_DB,
@@ -23,19 +28,19 @@ from shelfsentinel.storage.db import (
 from shelfsentinel.video.clips import create_case_clips
 
 
-class PacedLLM:
-    """waits between calls so we stay under the free tier per minute limit"""
-
-    def __init__(self, llm, delay):
-        self.llm, self.delay, self.last = llm, delay, None
-
-    def ask_with_images(self, prompt, frames):
-        if self.last is not None:
-            wait = self.delay - (time.time() - self.last)
-            if wait > 0:
-                time.sleep(wait)
-        self.last = time.time()
-        return self.llm.ask_with_images(prompt, frames)
+# class PacedLLM:
+#     """waits between calls so we stay under the free tier per minute limit"""
+#
+#     def __init__(self, llm, delay):
+#         self.llm, self.delay, self.last = llm, delay, None
+#
+#     def ask_with_images(self, prompt, frames):
+#         if self.last is not None:
+#             wait = self.delay - (time.time() - self.last)
+#             if wait > 0:
+#                 time.sleep(wait)
+#         self.last = time.time()
+#         return self.llm.ask_with_images(prompt, frames)
 
 
 def main():
@@ -59,12 +64,22 @@ def main():
     moments = [json.loads(line) for line in open(events_path) if line.strip()]
     moments.sort(key=lambda m: m["t"])
 
-    llm, blur = None, None
+    llm, blur, provider_manager = None, None, None
     if not args.no_llm:
         from shelfsentinel.llm.gemini import Gemini
+        from shelfsentinel.llm.groq_api import GroqApi
+        gemini = Gemini()
+        groq_api = GroqApi()
+        providers = [
+
+            ProviderStatus("gemini", gemini),
+            ProviderStatus("groq", groq_api),
+        ]
+        provider_manager = ProviderManager(providers)
         from shelfsentinel.privacy.blur import blur_faces
 
-        llm, blur = PacedLLM(Gemini(), args.delay), blur_faces
+        # llm, blur = PacedLLM(Gemini(), args.delay), blur_faces
+        llm, blur = provider_manager, blur_faces
 
     # one visit = one track that reached into the shelf
     tracks = sorted({m["track_id"] for m in moments if m["event"] == "hand_reach_shelf" and m.get("llm_call")})

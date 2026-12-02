@@ -13,6 +13,8 @@ import cv2
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from shelfsentinel.frames import get_keyframes, reach_window
+from shelfsentinel.llm.provider_manager import ProviderManager
+from shelfsentinel.llm.provider_status import ProviderStatus
 from shelfsentinel.perception.detector import PoseDetector
 from shelfsentinel.perception.events import ShelfEventDetector
 from shelfsentinel.perception.zones import load_zones
@@ -116,14 +118,22 @@ def main():
     out_dir.mkdir(parents=True, exist_ok=True)
     out_file = out_dir / "cases.jsonl"
 
-    gemini = None
+    provider_manager = None
     if not args.no_llm:
-        from shelfsentinel.llm.gemini import DailyLimitError, Gemini
-
+        from shelfsentinel.llm.gemini import Gemini
+        from shelfsentinel.llm.groq_api import GroqApi
         gemini = Gemini()
+        groq_api = GroqApi()
+        providers = [
 
-    print("2) asking gemini" if gemini else "2) skipping gemini (--no-llm)")
-    llm_calls = 0
+            ProviderStatus("gemini", gemini),
+            ProviderStatus("groq", groq_api),
+        ]
+        provider_manager = ProviderManager(providers)
+
+
+    print("2) asking llm" if provider_manager else "2) skipping gemini (--no-llm)")
+
     with open(out_file, "w") as f:
         for i, m in enumerate(moments):
             case = dict(m)
@@ -131,19 +141,13 @@ def main():
             frames = get_keyframes(args.video, t0, t1, n=5)
             case["frame_times"] = [ft for ft, _ in frames]
 
-            if gemini and m["llm_call"] and llm_calls < args.max_calls:
-                if llm_calls > 0:
-                    time.sleep(args.delay)
+            if provider_manager and m["llm_call"]:
+                case["llm"] = ""
                 prompt = PROMPT.format(n=len(frames), times=case["frame_times"])
-                llm_calls += 1
-                try:
-                    case["llm"] = gemini.ask_with_images(prompt, [blur_faces(fr) for _, fr in frames])
-                except DailyLimitError:
-                    print("daily gemini limit reached, saving the rest without llm results")
-                    gemini = None
-                except Exception as e:  # keep going if one call fails
-                    case["llm_error"] = str(e)
-                print(f"{m['t']:6.1f}s  track {m['track_id']}  ->  {case.get('llm', case.get('llm_error', 'skipped'))}")
+                case["llm"] = provider_manager.ask_with_images(prompt,
+                                                     [fr for _, fr in frames])
+                print(f"{m['t']:6.1f}s  track {m['track_id']}  ->  {case.get('llm')}")
+
 
             f.write(json.dumps(case) + "\n")
 
