@@ -130,7 +130,7 @@ def test_pocketed_later_away_from_the_shelf_is_still_seen():
     moments = visit(ev("hand_to_body", 11.0))
     case, llm = run(moments, [said("item_taken"), said("item_hidden")])
     assert len(llm.prompts) == 2
-    assert "hand to their body" in llm.prompts[1]  # the pocket moment gets its own look
+    assert "near their waist" in llm.prompts[1]  # the pocket moment gets its own look
     assert case["severity"] == "L2"
 
 

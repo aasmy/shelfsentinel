@@ -75,3 +75,38 @@ def test_only_once_per_reach():
     assert names(events).count("hand_to_body") == 1
     events = run(([AT_SHELF] * 5 + [AT_HIP] * 5 + [HANGING] * 40) * 2)
     assert names(events).count("hand_to_body") == 2  # second real reach later on
+
+
+def _body(l_wrist, r_wrist):
+    # standing person: shoulders at y=100, hips at y=200 (torso 100 px), hips at x=180 / 220
+    kp = {"l_shoulder": [170, 100], "r_shoulder": [230, 100], "l_hip": [180, 200], "r_hip": [220, 200]}
+    if l_wrist:
+        kp["l_wrist"] = l_wrist
+    if r_wrist:
+        kp["r_wrist"] = r_wrist
+    return {"track_id": 1, "bbox": [150, 80, 250, 400], "keypoints": kp}
+
+
+def _run_reach_then(after_frames):
+    from shelfsentinel.perception.events import ShelfEventDetector
+
+    shelf = [[300, 100], [400, 100], [400, 250], [300, 250]]
+    det = ShelfEventDetector(shelf)
+    events, t = [], 0.0
+    for _ in range(4):  # right hand reaches into the shelf, left hand resting by the left hip
+        events += det.process_frame([_body([182, 205], [350, 150])], t); t += 0.1
+    for lw, rw in after_frames:
+        events += det.process_frame([_body(lw, rw)], t); t += 0.1
+    return [e["event"] for e in events]
+
+
+def test_other_hand_resting_by_the_hip_is_not_hand_to_body():
+    # after the reach the right hand drops away from the body, the left one stays by the hip
+    names = _run_reach_then([([182, 205], [260, 330])] * 6)
+    assert "hand_reach_shelf" in names and "hand_leaves_shelf" in names
+    assert "hand_to_body" not in names
+
+
+def test_reaching_hand_to_the_hip_is_hand_to_body():
+    names = _run_reach_then([([182, 330], [218, 205])] * 6)
+    assert "hand_to_body" in names

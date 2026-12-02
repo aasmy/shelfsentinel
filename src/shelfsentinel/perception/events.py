@@ -235,7 +235,13 @@ class ShelfEventDetector:
 
         hand_in_shelf = self.states.get(track_id, {}).get("inside", False)
         recent = state["last_leave"] is not None and timestamp - state["last_leave"] <= self.body_window_seconds
-        at_hip = self.wrist_at_hip(person.get("keypoints", {}), self.body_x_ratio, self.body_y_ratio)
+        # only the hand that was in the shelf: the other arm often rests by the hip / pocket and
+        # used to trigger this on almost every reach
+        keypoints = dict(person.get("keypoints", {}))
+        reached = self.states.get(track_id, {}).get("last_reach_wrists")
+        if reached:
+            keypoints = {k: v for k, v in keypoints.items() if k not in ("l_wrist", "r_wrist") or k in reached}
+        at_hip = self.wrist_at_hip(keypoints, self.body_x_ratio, self.body_y_ratio)
 
         if state["reported"] or hand_in_shelf or not recent or not at_hip:
             state["streak"] = 0
@@ -270,11 +276,9 @@ class ShelfEventDetector:
                 self.states[track_id]["streak"] = 0
             return []
 
-        wrists = [wrist for wrist in (left_wrist, right_wrist) if wrist is not None]
-        wrist_inside = any(
-            len(wrist) >= 2 and point_in_polygon(wrist, self.shelf_polygon)
-            for wrist in wrists
-        )
+        inside_names = [name for name, wrist in (("l_wrist", left_wrist), ("r_wrist", right_wrist))
+                        if wrist is not None and len(wrist) >= 2 and point_in_polygon(wrist, self.shelf_polygon)]
+        wrist_inside = bool(inside_names)
 
         state = self.states.setdefault(track_id, {
             "inside": False,
@@ -285,12 +289,15 @@ class ShelfEventDetector:
         })
 
         if wrist_inside:
+            # remember which hand(s) went into the shelf, only those count for hand_to_body later
             if not state["inside"]:
                 state["inside"] = True
                 state["streak"] = 1
                 state["entered_at"] = timestamp
                 state["reach_reported"] = False
+                state["reach_wrists"] = set(inside_names)
                 return []
+            state.setdefault("reach_wrists", set()).update(inside_names)
 
             state["streak"] += 1
             if state["reach_reported"] or state["streak"] < self.min_frames:
@@ -332,6 +339,7 @@ class ShelfEventDetector:
             state["streak"] = 0
             state["entered_at"] = None
             state["reach_reported"] = False
+            state["last_reach_wrists"] = state.get("reach_wrists") or set()
             return events
 
         return []

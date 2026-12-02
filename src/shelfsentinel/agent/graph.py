@@ -17,7 +17,11 @@ EXIT_EVENTS = {"person_exited", "exit"}
 
 WHEN = {
     "reach": "They start when a person reaches into the shelf and continue after their hand leaves it. ",
-    "body": "They are around a moment the person moved a hand to their body (pocket, bag, waist or jacket). ",
+    # neutral on purpose: naming pockets here made the model report hiding when someone only held
+    # an item at their waist
+    "body": "They are a few seconds after the person's hand left the shelf, when that hand was near their "
+            "waist. Holding an item at the waist is not item_hidden, only report item_hidden if you see the "
+            "item go inside a pocket, bag or clothing. ",
 }
 
 PROMPT = (
