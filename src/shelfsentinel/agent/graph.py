@@ -253,6 +253,12 @@ def follow_items(evidence):
     return in_hand, hidden, ever_hidden, put_back
 
 
+def model_failed(state):
+    """every llm call of this case failed (429 quota, 503 overload...), so nothing was really looked at"""
+    errors = [d for d in state["dropped"] if d.get("reason") == "llm error"]
+    return bool(errors) and len(errors) >= state["llm_calls"]
+
+
 def decide(state):
     in_hand, hidden, ever_hidden, put_back = follow_items(state["evidence"])
     counter, exited = state.get("counter_visit"), state.get("exited")
@@ -279,6 +285,9 @@ def decide(state):
         why = "unusual visit but not checked (no llm calls left)"
         if state.get("flagged"):
             why = "hand moved to pocket/bag after the shelf (pose only), not checked by the llm yet"
+    elif state["deviation"] and not state["evidence"] and model_failed(state):
+        severity = "inconclusive"
+        why = "not checked, the model was unavailable (daily quota or server error)"
     elif not state["clear_view"] and state["deviation"]:
         severity = "inconclusive"
         why = "hands not clearly visible, evidence obscured"

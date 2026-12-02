@@ -215,3 +215,14 @@ def test_exit_counts_when_the_video_ends_right_after_leaving():
     events = det.process_frame([], 1.5) + det.process_frame([], 2.0)  # gone, video ends after 0.5s
     assert not any(e["event"] == "person_exited" for e in events)
     assert [e["event"] for e in det.finish(2.0)] == ["person_exited"]
+
+
+def test_api_errors_are_not_reported_as_unclear_view():
+    class Failing:
+        def ask_with_images(self, prompt, frames):
+            raise RuntimeError("429 RESOURCE_EXHAUSTED. You exceeded your current quota")
+
+    case = run_case("v.mp4", 1, visit(ev("hand_to_body", 3.5)), llm=Failing(), max_calls=3, graph=GRAPH)
+    assert case["severity"] == "inconclusive"
+    assert "model was unavailable" in case["summary"]
+    assert "not clearly visible" not in case["summary"]
