@@ -10,7 +10,7 @@ from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
-from shelfsentinel.frames import get_keyframes, reach_window
+from shelfsentinel.frames import focus_frame, get_keyframes, reach_window
 from shelfsentinel.guardrail.verify import clean_text, verify
 
 EXIT_EVENTS = {"person_exited", "exit"}
@@ -39,6 +39,10 @@ PROMPT = (
     "item_put_back. "
     "For item_hidden, say what the item goes into (for example 'into the left pocket'). A hand moving toward "
     "the waist or holding an item near the body is not item_hidden. "
+    "After item_taken, track that same object through every later frame, especially the first seconds after "
+    "the hand leaves the shelf. Compare where the object is before and after the hand moves toward the body. "
+    "Report item_hidden only if the frames show the object entering or becoming tucked under clothing, into "
+    "a pocket, or into a bag. A hand near the waist or an object merely held against the body is not hidden. "
     "Report every action in the order it happens, one claim each, also when the same item is taken and "
     "then put back. "
     "Answer as JSON: "
@@ -58,6 +62,7 @@ class CaseState(TypedDict, total=False):
     llm: object  # anything with ask_with_images(prompt, frames) -> dict, or None
     max_calls: int
     blur: object  # function frame -> frame
+    focus_region: list  # shelf polygon used to enlarge the relevant shelf-to-body area
 
     timeline: list
     windows: list  # stretches of video to show the llm, most suspicious first
@@ -108,12 +113,23 @@ def plan_windows(moments, reaches, tid):
     for i in sorted(reaches, key=lambda i: moments[i]["t"]):
         t0, t1 = reach_window(moments, i)
         flagged = followed_by_hand_to_body(moments, i)
+        leave_t = moments[i]["t"]
+        for moment in moments[i + 1:]:
+            if moment["track_id"] != tid:
+                continue
+            if moment["event"] == "hand_leaves_shelf":
+                leave_t = moment["t"]
+                break
+            if moment["event"] == "hand_reach_shelf" and moment.get("llm_call"):
+                break
         last = wins[-1] if wins else None
         if last and last["kind"] == "reach" and t0 <= last["t1"] and max(t1, last["t1"]) - last["t0"] <= MAX_WINDOW:
             last["t1"], last["flagged"] = max(t1, last["t1"]), last["flagged"] or flagged
+            last["leave_t"] = max(last["leave_t"], leave_t)
             last["reaches"].append(i)
         else:
-            wins.append({"kind": "reach", "t0": t0, "t1": t1, "flagged": flagged, "reaches": [i]})
+            wins.append({"kind": "reach", "t0": t0, "t1": t1, "leave_t": leave_t,
+                         "flagged": flagged, "reaches": [i]})
 
     reach_wins = list(wins)
     for m in moments:
@@ -172,15 +188,26 @@ def inspect_reaches(state):
         if llm is None or calls >= state.get("max_calls", 3):
             break
         t0, t1 = w["t0"], w["t1"] if attempt == 1 else w["t1"] + 3.0
-        n = 5 if attempt == 1 else 7
+        focused = w["flagged"] or w["kind"] == "body"
+        n = (10 if focused else 5) if attempt == 1 else (12 if focused else 7)
         n = min(n + 3, max(n, round((t1 - t0) / 1.2)))  # long windows (rummaging) get a few more frames
-        frames = get_keyframes(state["video"], t0, t1, n=n)
+        if w["kind"] == "reach" and w["flagged"] and t0 < w["leave_t"] < t1:
+            pre = get_keyframes(state["video"], t0, w["leave_t"], n=3)
+            post_end = min(t1, w["leave_t"] + (2.0 if attempt == 1 else 4.0))
+            post = get_keyframes(state["video"], w["leave_t"], post_end, n=n - 2)
+            frames = pre[:-1] + post
+        else:
+            frames = get_keyframes(state["video"], t0, t1, n=n)
         times = [t for t, _ in frames]
         blur = state.get("blur") or (lambda f: f)
         calls += 1
         prompt = PROMPT.format(n=len(frames), times=times, when=WHEN[w["kind"]])
         try:
-            response = llm.ask_with_images(prompt, [blur(f) for _, f in frames])
+            focus_region = state.get("focus_region")
+            model_frames = [blur(f) for _, f in frames]
+            if focus_region:
+                model_frames = [focus_frame(frame, focus_region) for frame in model_frames]
+            response = llm.ask_with_images(prompt, model_frames)
         except Exception as e:
             dropped.append({"claim": None, "what": str(e)[:200], "reason": "llm error"})
             continue
@@ -339,10 +366,10 @@ def build_graph():
     return g.compile()
 
 
-def run_case(video, track_id, moments, llm=None, max_calls=3, blur=None, graph=None):
+def run_case(video, track_id, moments, llm=None, max_calls=3, blur=None, graph=None, focus_region=None):
     graph = graph or build_graph()
     state = graph.invoke({"video": video, "track_id": track_id, "moments": moments, "llm": llm,
-                          "max_calls": max_calls, "blur": blur})
+                          "max_calls": max_calls, "blur": blur, "focus_region": focus_region})
     return {
         "video": video, "track_id": track_id, "severity": state["severity"], "summary": state["summary"],
         "checks": state.get("checks", {}), "evidence": state.get("evidence", []),

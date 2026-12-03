@@ -1,9 +1,25 @@
+import os
 import time
-
 from shelfsentinel.llm.provider_status import DailyLimitError, ProviderError, RateLimitError, TransientError
 
 class AllProvidersExhausted(ProviderError):
     """Every provider is disabled for this run."""
+
+
+def create_default_provider_manager(groq_schema):
+    """Create Gemini-first providers, adding Groq only when its key is configured."""
+    from shelfsentinel.llm.gemini import Gemini
+    from shelfsentinel.llm.provider_status import ProviderStatus
+    providers = [
+        ProviderStatus("gemini" if i == 0 else f"gemini-{model}",
+                       Gemini(model=model))
+        for i, model in enumerate(Gemini.configured_models())
+    ]
+    if os.getenv("GROQ_API_KEY"):
+        from shelfsentinel.llm.groq_api import GroqApi
+        providers.append(ProviderStatus("groq", GroqApi(schema_mode=groq_schema)))
+
+    return ProviderManager(providers)
 
 
 

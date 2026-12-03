@@ -5,7 +5,6 @@
 
 import argparse
 import json
-import os
 import sys
 import time
 from pathlib import Path
@@ -14,11 +13,11 @@ import cv2
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from shelfsentinel.frames import get_keyframes, reach_window
-from shelfsentinel.llm.provider_manager import ProviderManager
-from shelfsentinel.llm.provider_status import ProviderStatus
+from shelfsentinel.llm.provider_manager import create_default_provider_manager
 from shelfsentinel.perception.detector import PoseDetector
 from shelfsentinel.perception.events import ShelfEventDetector
 from shelfsentinel.perception.zones import load_zones
+from shelfsentinel.perception.zones import save_zones
 from shelfsentinel.privacy.blur import blur_faces
 
 PROMPT = (
@@ -117,23 +116,12 @@ def main():
 
     out_dir = Path(args.out) / Path(args.video).stem
     out_dir.mkdir(parents=True, exist_ok=True)
+    save_zones(zones, str(out_dir / "zones.yaml"))
     out_file = out_dir / "cases.jsonl"
 
     provider_manager = None
     if not args.no_llm:
-        from dotenv import load_dotenv
-        load_dotenv()
-
-        from shelfsentinel.llm.gemini import Gemini
-        providers = [
-            ProviderStatus("gemini" if i == 0 else f"gemini-{model}", Gemini(model=model))
-            for i, model in enumerate(Gemini.configured_models())
-        ]
-        if os.getenv("GROQ_API_KEY"):
-            from shelfsentinel.llm.groq_api import GroqApi
-            providers.append(ProviderStatus("groq", GroqApi(schema_mode="legacy")))
-        provider_manager = ProviderManager(providers)
-
+        provider_manager = create_default_provider_manager("legacy")
 
     print("2) asking llm" if provider_manager else "2) skipping gemini (--no-llm)")
 
