@@ -1,6 +1,32 @@
 import cv2
 
 
+def focus_frame(frame, polygon):
+    """Enlarge a zone and its immediate surroundings while keeping the model input size stable."""
+    if not polygon or len(polygon) < 3:
+        return frame
+
+    height, width = frame.shape[:2]
+    xs, ys = [point[0] for point in polygon], [point[1] for point in polygon]
+    zone_width, zone_height = max(xs) - min(xs), max(ys) - min(ys)
+    if zone_width <= 0 or zone_height <= 0:
+        return frame
+
+    center_x = (min(xs) + max(xs)) / 2
+    center_y = (min(ys) + max(ys)) / 2
+    center_x += (width / 2 - center_x) * 0.5
+    center_y += (height / 2 - center_y) * 0.5
+    crop_width = min(width, max(zone_width * 2.1, 32))
+    crop_height = min(height, max(zone_height * 3.0, 32))
+    x0 = max(0, min(width - int(crop_width), int(center_x - crop_width / 2)))
+    x1 = min(width, x0 + int(crop_width))
+    y0 = max(0, min(height - int(crop_height), int(center_y - crop_height / 2)))
+    y1 = min(height, y0 + int(crop_height))
+    if x1 <= x0 or y1 <= y0:
+        return frame
+    return cv2.resize(frame[y0:y1, x0:x1], (width, height), interpolation=cv2.INTER_CUBIC)
+
+
 def get_frames(video_path, t, offsets=(-1.0, 0.0, 1.0)):
     """Grab frames around time t (seconds). Returns a list of (time, frame)."""
     cap = cv2.VideoCapture(video_path)

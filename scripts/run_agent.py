@@ -16,9 +16,9 @@ from pathlib import Path
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from shelfsentinel.llm.provider_manager import ProviderManager
-from shelfsentinel.llm.provider_status import ProviderStatus
+from shelfsentinel.llm.provider_manager import create_default_provider_manager
 from shelfsentinel.agent.graph import build_graph, run_case
+from shelfsentinel.perception.zones import load_zones
 from shelfsentinel.storage.db import (
     DEFAULT_DB,
     connect,
@@ -47,6 +47,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--video", required=True)
     parser.add_argument("--events", help="events file from run_pipeline (default runs/<video>/cases.jsonl)")
+    parser.add_argument("--zones", help="zone file; defaults to zones.yaml beside the events file when present")
     parser.add_argument("--out", help="where to save the cases (default runs/<video>/agent_cases.jsonl)")
     parser.add_argument("--db", default=DEFAULT_DB, help="SQLite database path")
     parser.add_argument("--max-calls", type=int, default=5, help="max llm calls for the whole video")
@@ -63,22 +64,14 @@ def main():
         sys.exit(f"{events_path} not found, run: python scripts/run_pipeline.py --video {args.video} --no-llm")
     moments = [json.loads(line) for line in open(events_path) if line.strip()]
     moments.sort(key=lambda m: m["t"])
+    zones_path = Path(args.zones) if args.zones else events_path.parent / "zones.yaml"
+    focus_region = load_zones(str(zones_path)).get("shelf") if zones_path.exists() else None
 
     llm, blur, provider_manager = None, None, None
     if not args.no_llm:
-        from shelfsentinel.llm.gemini import Gemini
-        from shelfsentinel.llm.groq_api import GroqApi
-        gemini = Gemini()
-        groq_api = GroqApi()
-        providers = [
-
-            ProviderStatus("gemini", gemini),
-            ProviderStatus("groq", groq_api),
-        ]
-        provider_manager = ProviderManager(providers)
+        provider_manager = create_default_provider_manager()
         from shelfsentinel.privacy.blur import blur_faces
 
-        # llm, blur = PacedLLM(Gemini(), args.delay), blur_faces
         llm, blur = provider_manager, blur_faces
 
     # one visit = one track that reached into the shelf
@@ -114,6 +107,7 @@ def main():
                     max_calls=max(budget, 0),
                     blur=blur,
                     graph=graph,
+                    focus_region=focus_region,
                 )
                 used += case["llm_calls"]
 

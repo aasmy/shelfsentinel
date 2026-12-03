@@ -3,12 +3,13 @@ Agentic incident investigator for small retail stores. YOLO detection plus a Lan
 
 ## Quick start (Windows)
 
-1. copy `.env.example` to `.env` and put your `GEMINI_API_KEY` in it
+1. copy `.env.example` to `.env` and put your `GEMINI_API_KEY` in it (`GROQ_API_KEY` is optional)
 2. double click `run_demo.bat`
 
 it makes the virtual env the first time, installs the packages, opens the dashboard in your browser and
 starts live mode with your webcam. extra options go after it, for example `run_demo.bat --no-llm` or
 `run_demo.bat --source data/test.mp4`. to check a video file instead, open "Analyze a video" on the dashboard.
+Gemini is tried first; Groq is used as a fallback only when `GROQ_API_KEY` is configured.
 
 ## Run the case workflow
 

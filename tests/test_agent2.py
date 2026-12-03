@@ -156,6 +156,23 @@ def test_first_inspection_uses_five_frames_and_retry_uses_seven(synthetic_frames
     assert len(llm.calls[1]["frames"]) == 7
 
 
+def test_hand_to_body_windows_use_more_frames_and_focus_the_shelf_region(synthetic_frames, monkeypatch):
+    monkeypatch.setattr(agent_graph, "focus_frame", lambda frame, region: frame)
+    llm = FakeLLM([{"clear_view": True, "claims": []}])
+    moments = visit() + [
+        event("hand_to_body", 4.0),
+        event("person_exited", 12.0),
+    ]
+
+    case = run(moments, llm, focus_region=[[10, 10], [20, 10], [20, 20], [10, 20]])
+
+    assert case["llm_calls"] == 1
+    assert [window["n"] for window in synthetic_frames] == [3, 8]
+    assert synthetic_frames[1]["t0"] == 3.0
+    assert synthetic_frames[1]["t1"] == 5.0
+    assert len(llm.calls[0]["frames"]) == 10
+
+
 def test_two_unclear_inspections_end_inconclusive_without_another_retry(
     synthetic_frames,
 ):

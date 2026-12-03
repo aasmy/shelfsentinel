@@ -1,8 +1,23 @@
+import os
 import time
 from shelfsentinel.llm.provider_status import DailyLimitError, ProviderError, RateLimitError, TransientError
 
+
 class AllProvidersExhausted(ProviderError):
     """Every provider is disabled for this run."""
+
+
+def create_default_provider_manager():
+    """Create Gemini-first providers, adding Groq only when its key is configured."""
+    from shelfsentinel.llm.gemini import Gemini
+    from shelfsentinel.llm.provider_status import ProviderStatus
+
+    providers = [ProviderStatus("gemini", Gemini())]
+    if os.getenv("GROQ_API_KEY"):
+        from shelfsentinel.llm.groq_api import GroqApi
+
+        providers.append(ProviderStatus("groq", GroqApi()))
+    return ProviderManager(providers)
 
 
 
@@ -109,4 +124,6 @@ class ProviderManager:
 
     def ask_with_images(self, prompt, frames):
         """Single request with all frames, with failover (the old behaviour)."""
-        return self.process_frames(prompt, frames)[0]
+        if not frames:
+            raise ValueError("frames must not be empty")
+        return self.process_frames(prompt, frames, batch_size=len(frames))[0]

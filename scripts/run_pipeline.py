@@ -13,11 +13,11 @@ import cv2
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from shelfsentinel.frames import get_keyframes, reach_window
-from shelfsentinel.llm.provider_manager import ProviderManager
-from shelfsentinel.llm.provider_status import ProviderStatus
+from shelfsentinel.llm.provider_manager import create_default_provider_manager
 from shelfsentinel.perception.detector import PoseDetector
 from shelfsentinel.perception.events import ShelfEventDetector
 from shelfsentinel.perception.zones import load_zones
+from shelfsentinel.perception.zones import save_zones
 from shelfsentinel.privacy.blur import blur_faces
 
 PROMPT = (
@@ -116,20 +116,12 @@ def main():
 
     out_dir = Path(args.out) / Path(args.video).stem
     out_dir.mkdir(parents=True, exist_ok=True)
+    save_zones(zones, str(out_dir / "zones.yaml"))
     out_file = out_dir / "cases.jsonl"
 
     provider_manager = None
     if not args.no_llm:
-        from shelfsentinel.llm.gemini import Gemini
-        from shelfsentinel.llm.groq_api import GroqApi
-        gemini = Gemini()
-        groq_api = GroqApi()
-        providers = [
-
-            ProviderStatus("gemini", gemini),
-            ProviderStatus("groq", groq_api),
-        ]
-        provider_manager = ProviderManager(providers)
+        provider_manager = create_default_provider_manager()
 
 
     print("2) asking llm" if provider_manager else "2) skipping gemini (--no-llm)")
