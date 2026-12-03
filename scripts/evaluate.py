@@ -106,8 +106,14 @@ def main():
     llm = None
     if args.baseline and not args.no_llm:
         from shelfsentinel.llm.gemini import Gemini
+        from shelfsentinel.llm.provider_manager import ProviderManager
+        from shelfsentinel.llm.provider_status import ProviderStatus
 
-        llm = Gemini()
+        providers = [
+            ProviderStatus("gemini" if i == 0 else f"gemini-{model}", Gemini(model=model))
+            for i, model in enumerate(Gemini.configured_models())
+        ]
+        llm = ProviderManager(providers)
 
     agent_rows, baseline_rows = [], []
     for row in labels:

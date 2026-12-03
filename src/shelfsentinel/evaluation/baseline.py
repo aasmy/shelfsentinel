@@ -33,12 +33,17 @@ def run_baseline(video_path, llm, n=5, blur=None):
     times = [t for t, _ in frames]
     blur = blur or (lambda f: f)
     result = {"frame_times": times, "llm_calls": 1, "theft": False, "clear_view": False, "reason": ""}
+    calls_before = getattr(llm, "calls_made", None)
     try:
         answer = llm.ask_with_images(PROMPT.format(n=len(frames), times=times), [blur(f) for _, f in frames])
     except Exception as e:
+        if calls_before is not None:
+            result["llm_calls"] = llm.calls_made - calls_before
         result["reason"] = f"llm error: {str(e)[:200]}"
         result["verdict"] = "inconclusive"
         return result
+    if calls_before is not None:
+        result["llm_calls"] = llm.calls_made - calls_before
 
     if isinstance(answer, list):
         answer = next((a for a in answer if isinstance(a, dict)), {})

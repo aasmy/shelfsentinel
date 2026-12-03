@@ -6,6 +6,9 @@ Agentic incident investigator for small retail stores. YOLO detection plus a Lan
 1. copy `.env.example` to `.env` and put your `GEMINI_API_KEY` in it
 2. double click `run_demo.bat`
 
+For a menu that guides you through quick start, the case workflow, dashboard,
+evaluation and live mode, double click `run_readme.bat`.
+
 it makes the virtual env the first time, installs the packages, opens the dashboard in your browser and
 starts live mode with your webcam. extra options go after it, for example `run_demo.bat --no-llm` or
 `run_demo.bat --source data/test.mp4`. to check a video file instead, open "Analyze a video" on the dashboard.
@@ -27,6 +30,9 @@ events and writes case summaries to `runs/test_vid7/agent_cases.jsonl` and
 the agent saves every generated case, including normal and inconclusive cases.
 Omit `--no-llm` to allow the agent to call Gemini (configure `GEMINI_API_KEY`
 in `.env` first).
+Optional `GEMINI_MODEL_2`, `GEMINI_MODEL_3`, etc. are tried as fallback providers
+when an earlier model fails. Failover can make more than one API request for an
+analysis; those requests use the same Gemini key and may count toward its quotas.
 
 For investigated cases, accepted `item_taken` evidence can produce shelf clips;
 completed checkout visits and exit events produce their own clips. The clips are

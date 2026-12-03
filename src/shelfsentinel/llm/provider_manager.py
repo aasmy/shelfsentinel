@@ -1,4 +1,5 @@
 import time
+
 from shelfsentinel.llm.provider_status import DailyLimitError, ProviderError, RateLimitError, TransientError
 
 class AllProvidersExhausted(ProviderError):
@@ -16,6 +17,7 @@ class ProviderManager:
         self.providers = providers
         self.max_attempts = max_attempts or 3 * len(providers)
         self.log = log
+        self.calls_made = 0
 
     # -- selection ---------------------------------------------------------
 
@@ -50,7 +52,8 @@ class ProviderManager:
 
     # -- main entry point --------------------------------------------------
 
-    def process_frames(self, prompt, frames, batch_size=2, on_result=None):
+    def process_frames(self, prompt, frames, batch_size=3, on_result=None,
+                       _return_frame_ranges=False):
         """
         Work through `frames` in order and return one result per batch.
 
@@ -63,18 +66,18 @@ class ProviderManager:
 
         On failure, the raised exception carries `.partial_results`.
         """
-        batches = [frames[i:i + batch_size] for i in range(0, len(frames), batch_size)]
         results = []
-        idx = 0
+        frame_idx = 0
+        batch_idx = 0
         stalled = 0  # consecutive failures with no progress
 
-        while idx < len(batches):
+        while frame_idx < len(frames):
             provider, wait = self._pick()
 
             if provider is None:
                 reasons = ", ".join(f"{p.name}: {p.disable_reason}" for p in self.providers)
                 err = AllProvidersExhausted(
-                    f"all providers disabled at batch {idx + 1}/{len(batches)} ({reasons})")
+                    f"all providers disabled at frame {frame_idx + 1}/{len(frames)} ({reasons})")
                 err.partial_results = results
                 raise err
 
@@ -82,22 +85,31 @@ class ProviderManager:
                 self.log(f"  all providers cooling down; waiting {wait:.0f}s for {provider.name}")
                 time.sleep(wait)
 
-            self.log(f"  {provider.name} taking batch {idx + 1}/{len(batches)}")
+            provider_name = f"{provider.name} {type(provider.client).__name__}".lower()
+            provider_batch_size = 3 if "groq" in provider_name else batch_size
 
             # this provider keeps working until it hits an error
-            while idx < len(batches):
+            while frame_idx < len(frames):
+                batch_end = min(frame_idx + provider_batch_size, len(frames))
+                batch = frames[frame_idx:batch_end]
+                self.log(f"  {provider.name} taking frames {frame_idx + 1}-{batch_end}/{len(frames)}")
+                self.calls_made += 1
                 try:
-                    result = provider.client.ask_with_images(prompt, batches[idx])
+                    result = provider.client.ask_with_images(prompt, batch)
                 except (ProviderError, ValueError) as e:
                     self._handle_error(provider, e)
                     stalled += 1
                     break  # hand the failed batch + the rest to the next provider
 
                 provider.record_success()
-                results.append(result)
+                if _return_frame_ranges:
+                    results.append((frame_idx, batch_end, result))
+                else:
+                    results.append(result)
                 if on_result:
-                    on_result(idx, result)
-                idx += 1
+                    on_result(batch_idx, result)
+                batch_idx += 1
+                frame_idx = batch_end
                 stalled = 0
 
             if stalled >= self.max_attempts:
@@ -108,5 +120,45 @@ class ProviderManager:
         return results
 
     def ask_with_images(self, prompt, frames):
-        """Single request with all frames, with failover (the old behaviour)."""
-        return self.process_frames(prompt, frames)[0]
+        """Return one response, merging results when a provider needs multiple frame batches."""
+        batches = self.process_frames(prompt, frames, len(frames), _return_frame_ranges=True)
+        if len(batches) == 1:
+            return batches[0][2]
+
+        claims = []
+        clear_views = []
+        legacy_hands = []
+        legacy_taken = False
+        legacy_hidden = False
+        saw_legacy = False
+        for frame_start, _, result in batches:
+            if not isinstance(result, dict):
+                continue
+            if isinstance(result.get("clear_view"), bool):
+                clear_views.append(result["clear_view"])
+            if "hands" in result or "item_taken" in result or "item_hidden" in result:
+                saw_legacy = True
+                if result.get("hands"):
+                    legacy_hands.append(str(result["hands"]))
+                legacy_taken = legacy_taken or result.get("item_taken") is True
+                legacy_hidden = legacy_hidden or result.get("item_hidden") is True
+            for claim in result.get("claims", []):
+                if not isinstance(claim, dict):
+                    continue
+                claim = dict(claim)
+                if isinstance(claim.get("frame"), int):
+                    claim["frame"] += frame_start
+                claims.append(claim)
+
+        claims.sort(key=lambda claim: claim.get("frame", 0))
+        if saw_legacy:
+            return {
+                "hands": " ".join(legacy_hands),
+                "item_taken": legacy_taken,
+                "item_hidden": legacy_hidden,
+                "clear_view": all(clear_views) if clear_views else False,
+            }
+        return {
+            "clear_view": all(clear_views) if clear_views else False,
+            "claims": claims,
+        }

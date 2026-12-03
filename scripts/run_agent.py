@@ -9,6 +9,7 @@
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -66,15 +67,17 @@ def main():
 
     llm, blur, provider_manager = None, None, None
     if not args.no_llm:
-        from shelfsentinel.llm.gemini import Gemini
-        from shelfsentinel.llm.groq_api import GroqApi
-        gemini = Gemini()
-        groq_api = GroqApi()
-        providers = [
+        from dotenv import load_dotenv
+        load_dotenv()
 
-            ProviderStatus("gemini", gemini),
-            ProviderStatus("groq", groq_api),
+        from shelfsentinel.llm.gemini import Gemini
+        providers = [
+            ProviderStatus("gemini" if i == 0 else f"gemini-{model}", Gemini(model=model))
+            for i, model in enumerate(Gemini.configured_models())
         ]
+        if os.getenv("GROQ_API_KEY"):
+            from shelfsentinel.llm.groq_api import GroqApi
+            providers.append(ProviderStatus("groq", GroqApi(schema_mode="claims")))
         provider_manager = ProviderManager(providers)
         from shelfsentinel.privacy.blur import blur_faces
 

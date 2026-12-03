@@ -9,12 +9,53 @@ import groq
 
 from shelfsentinel.llm.provider_status import RateLimitError, DailyLimitError, TransientError
 
+CLAIMS_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "clear_view": {"type": "boolean"},
+        "claims": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "claim": {
+                        "type": "string",
+                        "enum": ["item_taken", "item_put_back", "item_hidden", "item_taken_out"],
+                    },
+                    "frame": {"type": "integer"},
+                    "what": {"type": "string"},
+                },
+                "required": ["claim", "frame", "what"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["clear_view", "claims"],
+    "additionalProperties": False,
+}
+
+LEGACY_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "hands": {"type": "string"},
+        "item_taken": {"type": "boolean"},
+        "item_hidden": {"type": "boolean"},
+        "clear_view": {"type": "boolean"},
+    },
+    "required": ["hands", "item_taken", "item_hidden", "clear_view"],
+    "additionalProperties": False,
+}
+
+
 class GroqApi:
-    def __init__(self, model=None):
+    def __init__(self, model=None, schema_mode="claims"):
+        if schema_mode not in {"claims", "legacy"}:
+            raise ValueError("schema_mode must be 'claims' or 'legacy'")
         self.client = groq.Groq(
             api_key=os.environ.get("GROQ_API_KEY")
         )
         self.model = model or os.getenv("GROQ_MODEL")
+        self.schema_mode = schema_mode
 
     def ask_with_images(self, prompt, frames):
         parts = [
@@ -52,35 +93,14 @@ class GroqApi:
                         "content": parts
                     }
                 ],
-                response_format={"type": "json_schema",
-                                 "json_schema": {
-                                     "name": "video_analysis",
-                                     "strict": True,
-                                     "schema": {
-                                         "type": "object",
-                                         "properties": {
-                                             "hands": {"type": "string"},
-                                              "item_taken": {
-                                                "type": "string",
-                                                "enum": ["true", "false"]
-                                              },
-                                              "item_hidden": {
-                                                "type": "string",
-                                                "enum": ["true", "false"]
-                                              },
-                                              "clear_view": {
-                                                "type": "string",
-                                                "enum": ["true", "false"]
-                                              }
-                                         },
-                                         "required": ["hands", "item_taken",
-                                                      "item_hidden",
-                                                      "clear_view"],
-                                         "additionalProperties": False
-                                     }
-
-                                 }
-                                },
+                response_format={
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": "video_analysis",
+                        "strict": True,
+                        "schema": CLAIMS_SCHEMA if self.schema_mode == "claims" else LEGACY_SCHEMA,
+                    },
+                },
                 max_completion_tokens=2048
             )
 

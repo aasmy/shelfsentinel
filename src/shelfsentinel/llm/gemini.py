@@ -30,7 +30,18 @@ class Gemini:
                )
            )
         )
-        self.model = model or os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+        self.model = model if model is not None else os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+
+    @staticmethod
+    def configured_models():
+        """Return the primary Gemini model followed by consecutive optional model entries."""
+        models = [os.getenv("GEMINI_MODEL") or "gemini-3.8-flash"]
+        index = 2
+        while model := os.getenv(f"GEMINI_MODEL_{index}"):
+            if model not in models:
+                models.append(model)
+            index += 1
+        return models
 
     def ask(self, prompt):
         response = self.client.models.generate_content(model=self.model, contents=prompt)
@@ -66,10 +77,14 @@ class Gemini:
                     raise DailyLimitError(e.message) from e
                 raise RateLimitError(e.message,
                                      retry_after=(retry_after or 60) + 1) from e
-                raise TransientError(e.message) from e
             elif e.code == 503:
-                raise TransientError(msg=e.message)
-            else: raise TransientError(msg=e.message)
-            if not response.text:
-                raise TransientError("empty response (possibly blocked)")
+                raise TransientError(e.message) from e
+            else:
+                raise TransientError(e.message) from e
+        except Exception as e:
+            # Transport failures (timeouts, connection resets, ReadError) are not APIError.
+            # Convert them so ProviderManager can cool down this model and try another provider.
+            raise TransientError(f"Gemini request failed: {e}") from e
+        if not response.text:
+            raise TransientError("empty response (possibly blocked)")
         return json.loads(response.text)

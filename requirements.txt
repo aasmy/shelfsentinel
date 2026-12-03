@@ -4,6 +4,7 @@ opencv-python
 numpy
 pyyaml
 google-genai
+groq
 python-dotenv
 langgraph
 streamlit
